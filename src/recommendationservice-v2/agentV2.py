@@ -38,10 +38,10 @@ except ImportError:
     firestore = None
     FIRESTORE_LIB_AVAILABLE = False
 
-OPENROUTER_API_URL = os.environ.get(
-    "OPENROUTER_API_URL", "https://openrouter.ai/api/v1/chat/completions"
+NVIDIA_API_URL = os.environ.get(
+    "NVIDIA_API_URL", "https://integrate.api.nvidia.com/v1/chat/completions"
 )
-DEFAULT_OPENROUTER_MODEL = "nvidia/nemotron-3.5-lightning:free"
+DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
 
 
 def _load_extended_catalog() -> List[Dict[str, Any]]:
@@ -58,7 +58,11 @@ def _load_extended_catalog() -> List[Dict[str, Any]]:
                 price_obj = p.get("priceUsd", {})
                 units = float(price_obj.get("units", 0))
                 nanos = float(price_obj.get("nanos", 0)) / 1e9
-                price_usd = round(units + nanos, 2) if price_obj else float(p.get("price_usd", 0.0))
+                price_usd = (
+                    round(units + nanos, 2)
+                    if price_obj
+                    else float(p.get("price_usd", 0.0))
+                )
                 products.append(
                     {
                         "id": p["id"],
@@ -69,7 +73,9 @@ def _load_extended_catalog() -> List[Dict[str, Any]]:
                     }
                 )
             if products:
-                logger.info(f"Loaded {len(products)} products from products_extended.json")
+                logger.info(
+                    f"Loaded {len(products)} products from products_extended.json"
+                )
                 return products
         except Exception as exc:
             logger.warning(f"Failed to load products_extended.json: {exc}")
@@ -124,7 +130,10 @@ class FirestoreNoSQLStore:
         self._init_client()
 
     def _init_client(self) -> None:
-        if not FIRESTORE_LIB_AVAILABLE or os.environ.get("DISABLE_FIRESTORE", "0") == "1":
+        if (
+            not FIRESTORE_LIB_AVAILABLE
+            or os.environ.get("DISABLE_FIRESTORE", "0") == "1"
+        ):
             return
         try:
             self._client = firestore.Client(
@@ -143,7 +152,9 @@ class FirestoreNoSQLStore:
         return True
 
     def backend_mode(self) -> str:
-        return "cloud-firestore" if self._firestore_active else "in-memory-nosql-fallback"
+        return (
+            "cloud-firestore" if self._firestore_active else "in-memory-nosql-fallback"
+        )
 
     def get_user_session(self, user_id: str) -> Dict[str, Any]:
         if self._firestore_active and self._client is not None:
@@ -270,9 +281,7 @@ class CatalogBackendClient:
         all_prods = self.list_products()
         if not q:
             return all_prods
-        tokens = [
-            t for t in re.split(r"[\s,&/]+", q) if len(t) > 1
-        ]
+        tokens = [t for t in re.split(r"[\s,&/]+", q) if len(t) > 1]
         matched = []
         for p in all_prods:
             haystack = " ".join(
@@ -318,46 +327,48 @@ def _filter_valid_skus(
     return cleaned[:max_results]
 
 
-def _call_openrouter_chat(
+def _call_nvidia_chat(
     api_key: str,
     model_name: str,
     messages: List[Dict[str, Any]],
     tools: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
-    """Sends an OpenAI-compatible Chat Completions request to OpenRouter."""
+
     payload: Dict[str, Any] = {
         "model": model_name,
         "messages": messages,
         "temperature": 0.2,
+        "max_tokens": 8192,
+        "stream": False,
     }
+
     if tools:
         payload["tools"] = tools
         payload["tool_choice"] = "auto"
 
     body = json.dumps(payload).encode("utf-8")
+
     req = urllib_request.Request(
-        OPENROUTER_API_URL,
+        NVIDIA_API_URL,
         data=body,
         headers={
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
-            "HTTP-Referer": "https://github.com/GoogleCloudPlatform/microservices-demo",
-            "X-Title": "COEN424-RecEngine-AI-v2",
+            "Accept": "application/json",
         },
         method="POST",
     )
+
     try:
-        with urllib_request.urlopen(req, timeout=25.0) as resp:
+        with urllib_request.urlopen(req, timeout=120.0) as resp:
             return json.loads(resp.read().decode("utf-8"))
+
     except urllib_error.HTTPError as http_err:
         err_body = http_err.read().decode("utf-8", errors="replace")
-        raise RuntimeError(
-            f"OpenRouter HTTP {http_err.code} for model '{model_name}': {err_body}"
-        ) from http_err
+        raise RuntimeError(f"NVIDIA API HTTP {http_err.code}: {err_body}") from http_err
+
     except Exception as exc:
-        raise RuntimeError(
-            f"OpenRouter request failed for model '{model_name}': {exc}"
-        ) from exc
+        raise RuntimeError(f"NVIDIA API request failed: {exc}") from exc
 
 
 def _extract_json_object(text: str) -> Dict[str, Any]:
@@ -383,11 +394,12 @@ def _run_openrouter_nemotron_agent(
     catalog_client: CatalogBackendClient,
 ) -> Dict[str, Any]:
     """Executes NVIDIA Nemotron 3.5 Lightning via OpenRouter with tool calling."""
-    api_key = os.environ.get("OPENROUTER_API_KEY") or os.environ.get("NVIDIA_API_KEY")
-    if not api_key:
-        raise RuntimeError("OPENROUTER_API_KEY environment variable is not set.")
+    api_key = os.environ.get("NVIDIA_API_KEY")
 
-    model_name = os.environ.get("OPENROUTER_MODEL", DEFAULT_OPENROUTER_MODEL)
+    if not api_key:
+        raise RuntimeError("NVIDIA_API_KEY environment variable is not set.")
+
+    model_name = os.environ.get("NVIDIA_MODEL", DEFAULT_NVIDIA_MODEL)
 
     tools_schema = [
         {
@@ -532,7 +544,7 @@ def _run_openrouter_nemotron_agent(
         }
 
     for turn in range(4):
-        resp_data = _call_openrouter_chat(
+        resp_data = _call_nvidia_chat(
             api_key=api_key,
             model_name=model_name,
             messages=messages,
@@ -630,8 +642,12 @@ def _run_openrouter_nemotron_agent(
 
     # 4. Final JSON-only request without tools (ensuring profile, cart, and full catalog are in context)
     if tool_calls_made == 0:
-        profile_ctx = execute_tool("get_user_session_profile", {"shopper_user_id": user_id})
-        cart_ctx = execute_tool("get_cart_products_details", {"sku_ids": cart_product_ids})
+        profile_ctx = execute_tool(
+            "get_user_session_profile", {"shopper_user_id": user_id}
+        )
+        cart_ctx = execute_tool(
+            "get_cart_products_details", {"sku_ids": cart_product_ids}
+        )
         catalog_ctx = execute_tool("list_all_catalog_products", {})
         extra_context = (
             f"Shopper Profile: {json.dumps(profile_ctx)}\n"
@@ -655,7 +671,7 @@ def _run_openrouter_nemotron_agent(
         }
     )
 
-    resp_data = _call_openrouter_chat(
+    resp_data = _call_nvidia_chat(
         api_key=api_key,
         model_name=model_name,
         messages=messages,
