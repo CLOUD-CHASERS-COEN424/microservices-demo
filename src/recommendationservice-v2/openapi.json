@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "RecEngine-AI: Online Boutique Recommendation Service (v1, v2 & Canary Facade)",
-    "description": "Option B - COEN 424 / COEN 6313. Exposes:\n- `/api/v1/recommendations`: Original Google Online Boutique v1 random microservice\n- `/api/v2/recommendations`: NVIDIA Nemotron AI Agent + Cloud Firestore (`cloudchasersdb`)\n- `/api/recommendations`: Strangler Pattern Canary Router (splits traffic 10% -> 25% -> 50% -> 100% and auto-rolls back to v1 on metric violation)",
+    "description": "Option B - COEN 424 / COEN 6313. Exposes:\n- `/api/v1/recommendations`: Rule-based v1 cross-sell microservice\n- `/api/v2/recommendations`: NVIDIA Nemotron AI Agent + Cloud Firestore (`cloudchasersdb`)\n- `/api/recommendations`: Strangler Pattern Canary Router (splits traffic 10% -> 25% -> 50% -> 100% and auto-rolls back to v1 on metric violation)",
     "version": "2.0.0"
   },
   "servers": [
@@ -26,7 +26,7 @@
           "1. Strangler Canary Facade (Auto Traffic Routing)"
         ],
         "summary": "Generate Recommendations Canary",
-        "description": "Strangler Facade Endpoint: Routes each request to `v1` (Original Google random service)\nor `v2` (NVIDIA Nemotron AI Agent) based on the active canary traffic weight (10% -> 25% -> 50% -> 100%).\nAutomatically rolls traffic back to 100% `v1` if `v2` violates Availability, Latency, Correctness, or Cost thresholds.",
+        "description": "Strangler Facade Endpoint: Routes each request to `v1` (rule-based cross-sell service)\nor `v2` (NVIDIA Nemotron AI Agent) based on the active canary traffic weight (10% -> 25% -> 50% -> 100%).\nAutomatically rolls traffic back to 100% `v1` if `v2` violates Availability, Latency, Correctness, or Cost thresholds.",
         "operationId": "generate_recommendations_canary_api_recommendations_post",
         "requestBody": {
           "content": {
@@ -68,7 +68,7 @@
           "2. Direct Version Endpoints (v1 vs v2)"
         ],
         "summary": "Generate Recommendations V1 Original",
-        "description": "Original Google Online Boutique `v1` Microservice:\nSelects `max_results` uniform random products from the catalog (excluding cart SKUs) with 0 LLM tokens.",
+        "description": "Rule-based Online Boutique `v1` microservice.\nRanks out-of-cart products by complement rules, then shared categories, using zero model tokens.",
         "operationId": "generate_recommendations_v1_original_api_v1_recommendations_post",
         "requestBody": {
           "content": {

@@ -73,7 +73,9 @@ profiles:
     path: /build/artifacts/-
     value:
       image: recommendationservice-v2
-      context: src/recommendationservice-v2
+      context: src
+      docker:
+        dockerfile: recommendationservice-v2/Dockerfile
   - op: replace
     path: /manifests/kustomize/paths/0
     value: kubernetes-recommendation-canary

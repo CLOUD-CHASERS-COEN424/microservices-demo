@@ -14,7 +14,7 @@ app = FastAPI(
     title="RecEngine-AI: Online Boutique Recommendation Service (v1, v2 & Canary Facade)",
     description=(
         "Option B - COEN 424 / COEN 6313. Exposes:\n"
-        "- `/api/v1/recommendations`: Original Google Online Boutique v1 random microservice\n"
+        "- `/api/v1/recommendations`: Rule-based v1 cross-sell microservice\n"
         "- `/api/v2/recommendations`: NVIDIA Nemotron AI Agent + Cloud Firestore (`cloudchasersdb`)\n"
         "- `/api/recommendations`: Strangler Pattern Canary Router (splits traffic 10% -> 25% -> 50% -> 100% and auto-rolls back to v1 on metric violation)"
     ),
@@ -146,7 +146,7 @@ def _build_response(user_id: str, result: Dict[str, Any]) -> RecommendationRespo
 )
 def generate_recommendations_canary(req: RecommendationRequest):
     """
-    Strangler Facade Endpoint: Routes each request to `v1` (Original Google random service)
+    Strangler Facade Endpoint: Routes each request to `v1` (rule-based cross-sell service)
     or `v2` (NVIDIA Nemotron AI Agent) based on the active canary traffic weight (10% -> 25% -> 50% -> 100%).
     Automatically rolls traffic back to 100% `v1` if `v2` violates Availability, Latency, Correctness, or Cost thresholds.
     """
@@ -170,8 +170,8 @@ def generate_recommendations_canary(req: RecommendationRequest):
 )
 def generate_recommendations_v1_original(req: RecommendationRequest):
     """
-    Original Google Online Boutique `v1` Microservice:
-    Selects `max_results` uniform random products from the catalog (excluding cart SKUs) with 0 LLM tokens.
+    Rule-based Online Boutique `v1` microservice.
+    Ranks out-of-cart products by complement rules, then shared categories, using zero model tokens.
     """
     try:
         result = canary_manager.execute_v1(

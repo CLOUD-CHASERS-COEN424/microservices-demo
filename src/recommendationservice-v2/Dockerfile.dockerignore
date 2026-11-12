@@ -1,0 +1,12 @@
+*
+!recommendationservice/
+!recommendationservice-v2/
+recommendationservice/*
+recommendationservice-v2/*
+!recommendationservice/ranking.py
+!recommendationservice-v2/*.py
+!recommendationservice-v2/Dockerfile
+!recommendationservice-v2/requirements.txt
+!recommendationservice-v2/products_extended.json
+!recommendationservice-v2/dashboard.html
+!recommendationservice-v2/openapi.json
