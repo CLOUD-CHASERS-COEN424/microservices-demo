@@ -7,6 +7,7 @@ via OpenRouter API with tool calling, Cloud Firestore (`cloudchasersdb`), and `p
 import copy
 import json
 import os
+import random
 import re
 import time
 from datetime import datetime, timezone
@@ -42,6 +43,8 @@ NVIDIA_API_URL = os.environ.get(
     "NVIDIA_API_URL", "https://integrate.api.nvidia.com/v1/chat/completions"
 )
 DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
+INPUT_PRICE_PER_MILLION = os.environ.get("INPUT_PRICE_PER_MILLION", "0.06")
+OUTPUT_PRICE_PER_MILLION = os.environ.get("OUTPUT_PRICE_PER_MILLION", "0.016")
 
 
 def _load_extended_catalog() -> List[Dict[str, Any]]:
@@ -327,6 +330,52 @@ def _filter_valid_skus(
     return cleaned[:max_results]
 
 
+def run_v1_original_recommendations(
+    user_id: str,
+    product_ids: List[str],
+    max_results: int = 5,
+    product_catalog_stub=None,
+) -> Dict[str, Any]:
+    """
+    Google Online Boutique's original v1 recommendation algorithm
+    (from `src/recommendationservice/recommendation_server.py`):
+      1. Fetches all product IDs from ProductCatalogService.
+      2. Filters out `request.product_ids` (items already in the cart).
+      3. Uses `random.sample()` to return up to `max_results` random product IDs.
+      4. Uses 0 LLM tokens and no user profile / NoSQL state.
+    """
+    start_time = time.time()
+    max_responses = max(1, min(int(max_results or 5), 10))
+    catalog_client = CatalogBackendClient(product_catalog_stub=product_catalog_stub)
+    all_products = catalog_client.list_products()
+    catalog_by_id = {p["id"]: p for p in all_products}
+
+    all_ids = [p["id"] for p in all_products]
+    filtered_products = list(set(all_ids) - set(product_ids or []))
+    num_products = len(filtered_products)
+    num_return = min(max_responses, num_products)
+    indices = random.sample(range(num_products), num_return) if num_return > 0 else []
+    prod_list = [filtered_products[i] for i in indices]
+    recommended_details = [
+        catalog_by_id[sku] for sku in prod_list if sku in catalog_by_id
+    ]
+
+    latency_ms = round((time.time() - start_time) * 1000.0, 2)
+    logger.info(
+        f"[Recv ListRecommendations v1-original] user_id={user_id} product_ids={prod_list} latency_ms={latency_ms}"
+    )
+
+    return {
+        "product_ids": prod_list,
+        "recommended_products": recommended_details,
+        "reasoning": "Google Online Boutique original v1 microservice: uniform random sample of catalog items excluding cart SKUs.",
+        "tokens": 0,
+        "cost_usd": 0.0000012,
+        "latency_ms": latency_ms,
+        "served_by_version": "v1-microservice",
+    }
+
+
 def _call_nvidia_chat(
     api_key: str,
     model_name: str,
@@ -387,13 +436,13 @@ def _extract_json_object(text: str) -> Dict[str, Any]:
         raise RuntimeError(f"AI model did not return valid JSON. Raw output: {text!r}")
 
 
-def _run_openrouter_nemotron_agent(
+def _run_nemotron_agent(
     user_id: str,
     cart_product_ids: List[str],
     max_results: int,
     catalog_client: CatalogBackendClient,
 ) -> Dict[str, Any]:
-    """Executes NVIDIA Nemotron 3.5 Lightning via OpenRouter with tool calling."""
+    """Executes NVIDIA Nemotron 3.5 Lightning via NVIDIA Build with tool calling."""
     api_key = os.environ.get("NVIDIA_API_KEY")
 
     if not api_key:
@@ -539,7 +588,12 @@ def _run_openrouter_nemotron_agent(
             "product_ids": recommended_ids,
             "reasoning": reasoning,
             "tokens": total_input_tokens + total_output_tokens,
-            "cost_usd": 0.0,
+            "cost_usd": float(
+                (float(total_input_tokens) * float(INPUT_PRICE_PER_MILLION))
+            )
+            / 1000000
+            + float(float(total_output_tokens) * float(OUTPUT_PRICE_PER_MILLION))
+            / 100000,
             "engine": f"openrouter ({model_name})",
         }
 
@@ -704,7 +758,7 @@ def run_ai_agent_recommendations(
 
     catalog_client = CatalogBackendClient(product_catalog_stub=product_catalog_stub)
 
-    agent_result = _run_openrouter_nemotron_agent(
+    agent_result = _run_nemotron_agent(
         user_id=user_id,
         cart_product_ids=cart_product_ids,
         max_results=max_results,

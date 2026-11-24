@@ -1,7 +1,7 @@
 #!/usr/bin/python
 """
-RecommendationService v2 (AI Agent Version) - gRPC + REST Server.
-Uses agentV2.py (NVIDIA Nemotron 3.5 Lightning via OpenRouter + Cloud Firestore).
+RecommendationService (v1, v2 & Canary Facade) - gRPC + REST Server.
+Uses canary.py + agentV2.py to route gRPC and HTTP traffic between original Google v1 and AI Agent v2.
 """
 
 import os
@@ -21,7 +21,7 @@ except ImportError:
     health_pb2_grpc = None
     GRPC_HEALTH_AVAILABLE = False
 
-from agentV2 import run_ai_agent_recommendations
+from canary import canary_manager
 from logger import getJSONLogger
 
 logger = getJSONLogger("recommendationservice-v2-server")
@@ -30,7 +30,7 @@ product_catalog_stub = None
 
 
 class RecommendationServiceV2(demo_pb2_grpc.RecommendationServiceServicer):
-    """gRPC Servicer for RecommendationService v2 backed by agentV2."""
+    """gRPC Servicer for RecommendationService backed by Strangler Canary Router (v1 vs v2)."""
 
     def __init__(self, catalog_stub=None):
         self.catalog_stub = catalog_stub
@@ -39,7 +39,7 @@ class RecommendationServiceV2(demo_pb2_grpc.RecommendationServiceServicer):
         max_responses = int(os.environ.get("MAX_RECOMMENDATIONS", "5"))
         stub = self.catalog_stub or product_catalog_stub
         try:
-            result = run_ai_agent_recommendations(
+            result = canary_manager.route_canary_request(
                 user_id=request.user_id,
                 product_ids=list(request.product_ids),
                 max_results=max_responses,
@@ -47,15 +47,16 @@ class RecommendationServiceV2(demo_pb2_grpc.RecommendationServiceServicer):
             )
             prod_list = result["product_ids"]
             logger.info(
-                f"[Recv ListRecommendations v2] user_id={request.user_id} product_ids={prod_list} reasoning={result['reasoning']}"
+                f"[Recv ListRecommendations] served_by={result.get('served_by_version')} "
+                f"user_id={request.user_id} product_ids={prod_list}"
             )
             response = demo_pb2.ListRecommendationsResponse()
             response.product_ids.extend(prod_list)
             return response
         except Exception as exc:
-            logger.error(f"[ListRecommendations v2 ERROR] user_id={request.user_id} err={exc}")
+            logger.error(f"[ListRecommendations ERROR] user_id={request.user_id} err={exc}")
             context.set_code(grpc.StatusCode.INTERNAL)
-            context.set_details(f"RecommendationService v2 AI Agent error: {exc}")
+            context.set_details(f"RecommendationService error: {exc}")
             return demo_pb2.ListRecommendationsResponse()
 
     def Check(self, request, context):
@@ -81,7 +82,7 @@ def _start_rest_http_server(http_port: int) -> None:
 
 
 if __name__ == "__main__":
-    logger.info("initializing recommendationservice-v2 (AI Agent)")
+    logger.info("initializing recommendationservice (v1 + v2 Canary Facade)")
 
     port = os.environ.get("PORT", "8080")
     http_port = int(os.environ.get("HTTP_PORT", "8081"))
@@ -105,7 +106,7 @@ if __name__ == "__main__":
     if GRPC_HEALTH_AVAILABLE:
         health_pb2_grpc.add_HealthServicer_to_server(service, server)
 
-    logger.info("recommendationservice-v2 gRPC listening on port: " + port)
+    logger.info("recommendationservice gRPC listening on port: " + port)
     server.add_insecure_port("[::]:" + port)
     server.start()
 
