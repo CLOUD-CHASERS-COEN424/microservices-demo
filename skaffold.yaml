@@ -67,6 +67,16 @@ deploy:
 # This is not used by default. To use it, run:
 #     skaffold run -p gcb
 profiles:
+- name: recommendation-v2
+  patches:
+  - op: add
+    path: /build/artifacts/-
+    value:
+      image: recommendationservice-v2
+      context: src/recommendationservice-v2
+  - op: replace
+    path: /manifests/kustomize/paths/0
+    value: kubernetes-recommendation-canary
 - name: gcb
   build:
     googleCloudBuild:

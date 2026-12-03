@@ -152,7 +152,7 @@ class FirestoreNoSQLStore:
             self._firestore_active = False
 
     def is_connected(self) -> bool:
-        return True
+        return self._firestore_active
 
     def backend_mode(self) -> str:
         return (
@@ -257,21 +257,11 @@ class CatalogBackendClient:
         }
 
     def list_products(self) -> List[Dict[str, Any]]:
-        # Always include all 44 products from products_extended.json
-        by_id: Dict[str, Dict[str, Any]] = {
-            p["id"]: copy.deepcopy(p) for p in DEFAULT_CATALOG_PRODUCTS
-        }
         stub = self._get_stub()
         if stub is not None:
-            try:
-                resp = stub.ListProducts(demo_pb2.Empty(), timeout=2.0)
-                if resp and resp.products:
-                    for p in resp.products:
-                        d = self._proto_product_to_dict(p)
-                        by_id[d["id"]] = d
-            except Exception:
-                pass
-        return list(by_id.values())
+            response = stub.ListProducts(demo_pb2.Empty(), timeout=2.0)
+            return [self._proto_product_to_dict(product) for product in response.products]
+        return copy.deepcopy(DEFAULT_CATALOG_PRODUCTS)
 
     def get_product(self, product_id: str) -> Optional[Dict[str, Any]]:
         for p in self.list_products():
@@ -588,12 +578,10 @@ def _run_nemotron_agent(
             "product_ids": recommended_ids,
             "reasoning": reasoning,
             "tokens": total_input_tokens + total_output_tokens,
-            "cost_usd": float(
-                (float(total_input_tokens) * float(INPUT_PRICE_PER_MILLION))
-            )
-            / 1000000
-            + float(float(total_output_tokens) * float(OUTPUT_PRICE_PER_MILLION))
-            / 100000,
+            "cost_usd": (
+                total_input_tokens * float(INPUT_PRICE_PER_MILLION)
+                + total_output_tokens * float(OUTPUT_PRICE_PER_MILLION)
+            ) / 1_000_000,
             "engine": f"openrouter ({model_name})",
         }
 

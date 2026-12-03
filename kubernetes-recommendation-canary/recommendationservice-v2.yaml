@@ -1,0 +1,83 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: recommendationservice-v2
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: recommendationservice-v2
+  template:
+    metadata:
+      labels:
+        app: recommendationservice-v2
+        cost-center: coen424-project
+        billing-variant: recommendation-facade
+    spec:
+      containers:
+        - name: server
+          image: recommendationservice-v2
+          ports:
+            - name: grpc
+              containerPort: 8080
+            - name: http
+              containerPort: 8081
+          readinessProbe:
+            httpGet:
+              path: /api/v2/health
+              port: http
+          env:
+            - name: PORT
+              value: "8080"
+            - name: HTTP_PORT
+              value: "8081"
+            - name: PRODUCT_CATALOG_SERVICE_ADDR
+              value: productcatalogservice:3550
+            - name: GCP_PROJECT_ID
+              value: cloud-chasers-microservices
+            - name: FIRESTORE_DATABASE_ID
+              value: cloudchasersdb
+            - name: FIRESTORE_COLLECTION
+              value: user_sessions
+            - name: NVIDIA_MODEL
+              value: nvidia/nemotron-3.5-lightning-30b-a3b
+            - name: INPUT_PRICE_PER_MILLION
+              value: "0.06"
+            - name: OUTPUT_PRICE_PER_MILLION
+              value: "0.016"
+            - name: INITIAL_V2_WEIGHT_PCT
+              value: "10"
+            - name: CANARY_MAX_ERROR_RATE_PCT
+              value: "5.0"
+            - name: CANARY_MAX_P95_LATENCY_MS
+              value: "30000"
+            - name: CANARY_MIN_CORRECTNESS_PCT
+              value: "95.0"
+            - name: CANARY_MAX_COST_PER_REQ_USD
+              value: "0.005"
+            - name: V1_COMPUTE_COST_PER_REQ_USD
+              value: "0.0000012"
+            - name: V2_COMPUTE_NOSQL_COST_PER_REQ_USD
+              value: "0.0000030"
+            - name: MONTHLY_BUDGET_USD
+              value: "50.00"
+            - name: NVIDIA_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: recommendationservice-v2
+                  key: nvidia-api-key
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: recommendationservice-v2
+spec:
+  selector:
+    app: recommendationservice-v2
+  ports:
+    - name: grpc
+      port: 8080
+      targetPort: grpc
+    - name: http
+      port: 8081
+      targetPort: http

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recommendation canary</title>
+  <style>
+    body { margin: 0; background: #f4f7fb; color: #18283b; font: 1rem system-ui, sans-serif; }
+    main { max-width: 72rem; margin: auto; padding: 2rem 1rem; }
+    h1, h2 { margin-bottom: .55rem; }
+    a { color: #1458a0; }
+    .scroll { overflow-x: auto; border: 1px solid #cbd6e2; border-radius: .5rem; }
+    table { width: 100%; border-collapse: collapse; background: white; }
+    th, td { padding: .65rem; text-align: left; vertical-align: top; }
+    th { background: #e4edf7; }
+    td { border-top: 1px solid #e4edf7; }
+    #connection { min-height: 1.4em; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Recommendation canary</h1>
+  <p id="rollout">Loading rollout status…</p>
+  <p id="connection" role="status"></p>
+  <p id="budget"></p>
+  <h2>Current canary step</h2>
+  <div class="scroll"><table>
+    <thead><tr><th scope="col">Metric</th><th scope="col">v1 microservice</th><th scope="col">v2 AI agent</th></tr></thead>
+    <tbody id="comparison"></tbody>
+  </table></div>
+  <h2>Rollback criteria</h2>
+  <div class="scroll"><table>
+    <thead><tr><th scope="col">Metric</th><th scope="col">Measurement</th><th scope="col">Threshold</th><th scope="col">Action</th></tr></thead>
+    <tbody id="criteria"></tbody>
+  </table></div>
+  <h2>Recent rollout events</h2>
+  <ul id="events"></ul>
+  <p><a href="./docs">Canary controls and API documentation</a></p>
+</main>
+<script>
+  const byId = (id) => document.getElementById(id);
+  const money = (value) => '$' + value.toFixed(8);
+  const metrics = [
+    ['Requests', 'total_requests', String],
+    ['Error rate', 'error_rate_pct', (v) => v + '%'],
+    ['p95 latency', 'p95_latency_ms', (v) => v + ' ms'],
+    ['Correctness', 'correctness_pct', (v) => v + '%'],
+    ['Estimated cost per request', 'avg_cost_per_req_usd', money],
+  ];
+
+  function row(values) {
+    const element = document.createElement('tr');
+    for (const value of values) element.insertCell().textContent = value;
+    return element;
+  }
+
+  async function refresh() {
+    try {
+      const response = await fetch('./api/canary/status', { cache: 'no-store' });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const status = await response.json();
+      const weight = status.traffic_split.v2_ai_agent_weight_pct;
+      byId('rollout').textContent = 'v1 ' + (100 - weight) + '% / v2 ' + weight +
+        '% · ' + status.rollout_status.replaceAll('_', ' ').toLowerCase();
+      const budget = status.cost_budget_summary;
+      byId('budget').textContent = 'Estimated spend ' + money(budget.total_spend_usd) +
+        ' · Monthly budget $' + budget.monthly_budget_usd.toFixed(2);
+      byId('comparison').replaceChildren(...metrics.map(([label, key, format]) => row([
+        label, ...[status.v1_step_metrics, status.v2_step_metrics].map((version) =>
+          version.total_requests || key === 'total_requests' ? format(version[key]) : '—'),
+      ])).concat(row(['Estimated total cost across steps',
+        money(status.v1_metrics.cumulative_cost_usd), money(status.v2_metrics.cumulative_cost_usd)])));
+      byId('criteria').replaceChildren(...status.criteria_table.map((item) =>
+        row([item.metric, item.how_measured, item.threshold, item.action_when_violated])));
+      const events = [...status.recent_events].reverse().map((event) => {
+        const item = document.createElement('li');
+        const time = new Date(event.timestamp).toLocaleTimeString();
+        const violations = (event.violations || []).join('; ');
+        item.textContent = time + ' · ' + event.event.replaceAll('_', ' ').toLowerCase() +
+          ' · v2 ' + event.from_v2_weight_pct + '% → ' + event.to_v2_weight_pct + '%' +
+          (violations ? ' · ' + violations : '');
+        return item;
+      });
+      byId('events').replaceChildren(...events);
+      byId('connection').textContent = 'Updated ' + new Date().toLocaleTimeString();
+    } catch (error) {
+      byId('connection').textContent = 'Live refresh failed (' + error.message + '). Retrying…';
+    } finally {
+      setTimeout(refresh, 2000);
+    }
+  }
+  refresh();
+</script>
+</body>
+</html>

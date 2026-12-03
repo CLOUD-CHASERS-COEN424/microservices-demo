@@ -38,12 +38,15 @@ class RecommendationServiceV2(demo_pb2_grpc.RecommendationServiceServicer):
     def ListRecommendations(self, request, context):
         max_responses = int(os.environ.get("MAX_RECOMMENDATIONS", "5"))
         stub = self.catalog_stub or product_catalog_stub
+        remaining = context.time_remaining()
+        deadline = time.monotonic() + remaining if remaining is not None else None
         try:
             result = canary_manager.route_canary_request(
                 user_id=request.user_id,
                 product_ids=list(request.product_ids),
                 max_results=max_responses,
                 product_catalog_stub=stub,
+                deadline_exceeded=lambda: deadline is not None and time.monotonic() >= deadline,
             )
             prod_list = result["product_ids"]
             logger.info(
@@ -53,6 +56,8 @@ class RecommendationServiceV2(demo_pb2_grpc.RecommendationServiceServicer):
             response = demo_pb2.ListRecommendationsResponse()
             response.product_ids.extend(prod_list)
             return response
+        except TimeoutError as exc:
+            context.abort(grpc.StatusCode.DEADLINE_EXCEEDED, str(exc))
         except Exception as exc:
             logger.error(f"[ListRecommendations ERROR] user_id={request.user_id} err={exc}")
             context.set_code(grpc.StatusCode.INTERNAL)
