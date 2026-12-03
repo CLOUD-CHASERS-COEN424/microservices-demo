@@ -1,10 +1,13 @@
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from agentV2 import check_nosql_health, nosql_store
 from canary import canary_manager
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
+from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, generate_latest
+from prometheus_client.core import GaugeMetricFamily
 from pydantic import BaseModel, Field
 
 app = FastAPI(
@@ -215,6 +218,36 @@ def get_canary_status_and_metrics() -> Dict[str, Any]:
     and promotion/rollback event history.
     """
     return canary_manager.get_status()
+
+
+@app.get("/dashboard", include_in_schema=False)
+def canary_dashboard():
+    return FileResponse(Path(__file__).with_name("dashboard.html"), media_type="text/html")
+
+
+class CanaryMetricsCollector:
+    def collect(self):
+        status = canary_manager.get_status()
+        versions = ("v1", "v2")
+        for key in status["v1_metrics"]:
+            metric = GaugeMetricFamily(f"recommendation_canary_{key}", key.replace("_", " "), labels=["version"])
+            for version in versions:
+                metric.add_metric([version], status[f"{version}_metrics"][key])
+            yield metric
+        weight = GaugeMetricFamily("recommendation_canary_traffic_weight_pct", "Configured traffic share", labels=["version"])
+        v2_weight = status["traffic_split"]["v2_ai_agent_weight_pct"]
+        weight.add_metric(["v1"], 100 - v2_weight)
+        weight.add_metric(["v2"], v2_weight)
+        yield weight
+
+
+metrics_registry = CollectorRegistry()
+metrics_registry.register(CanaryMetricsCollector())
+
+
+@app.get("/metrics", tags=["3. Canary Control & Metrics Dashboard"])
+def prometheus_metrics():
+    return Response(generate_latest(metrics_registry), media_type=CONTENT_TYPE_LATEST)
 
 
 @app.post(
