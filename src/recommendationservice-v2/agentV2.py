@@ -7,10 +7,11 @@ via NVIDIA's API, with tool calling, Cloud Firestore, and a standalone catalog.
 import copy
 import json
 import os
-import random
 import re
+import sys
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib import error as urllib_error
 from urllib import request as urllib_request
@@ -26,6 +27,10 @@ except ImportError:
     demo_pb2 = None
     demo_pb2_grpc = None
     GRPC_AVAILABLE = False
+
+# Service scripts run directly from their directories in both the checkout and image.
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+from recommendationservice.ranking import rank_products
 
 from logger import getJSONLogger
 
@@ -326,39 +331,26 @@ def run_v1_original_recommendations(
     max_results: int = 5,
     product_catalog_stub=None,
 ) -> Dict[str, Any]:
-    """
-    Google Online Boutique's original v1 recommendation algorithm
-    (from `src/recommendationservice/recommendation_server.py`):
-      1. Fetches all product IDs from ProductCatalogService.
-      2. Filters out `request.product_ids` (items already in the cart).
-      3. Uses `random.sample()` to return up to `max_results` random product IDs.
-      4. Uses 0 LLM tokens and no user profile / NoSQL state.
-    """
+    """Run the storefront v1 ranking and attach REST diagnostics."""
     start_time = time.time()
     max_responses = max(1, min(int(max_results or 5), 10))
     catalog_client = CatalogBackendClient(product_catalog_stub=product_catalog_stub)
     all_products = catalog_client.list_products()
     catalog_by_id = {p["id"]: p for p in all_products}
 
-    all_ids = [p["id"] for p in all_products]
-    filtered_products = list(set(all_ids) - set(product_ids or []))
-    num_products = len(filtered_products)
-    num_return = min(max_responses, num_products)
-    indices = random.sample(range(num_products), num_return) if num_return > 0 else []
-    prod_list = [filtered_products[i] for i in indices]
-    recommended_details = [
-        catalog_by_id[sku] for sku in prod_list if sku in catalog_by_id
-    ]
+    categories_by_id = {p["id"]: p["categories"] for p in all_products}
+    prod_list = rank_products(categories_by_id, product_ids or [], max_responses)
+    recommended_details = [catalog_by_id[sku] for sku in prod_list]
 
     latency_ms = round((time.time() - start_time) * 1000.0, 2)
     logger.info(
-        f"[Recv ListRecommendations v1-original] user_id={user_id} product_ids={prod_list} latency_ms={latency_ms}"
+        f"[Recv ListRecommendations v1] user_id={user_id} product_ids={prod_list} latency_ms={latency_ms}"
     )
 
     return {
         "product_ids": prod_list,
         "recommended_products": recommended_details,
-        "reasoning": "Google Online Boutique original v1 microservice: uniform random sample of catalog items excluding cart SKUs.",
+        "reasoning": "Ranked eligible products by complement rules, then shared cart categories, then SKU.",
         "tokens": 0,
         "cost_usd": 0.0000012,
         "latency_ms": latency_ms,

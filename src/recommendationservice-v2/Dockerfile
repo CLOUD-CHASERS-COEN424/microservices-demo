@@ -12,7 +12,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /install
-COPY requirements.txt .
+COPY recommendationservice-v2/requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 FROM --platform=$BUILDPLATFORM python:3.12-slim
@@ -20,13 +20,14 @@ FROM --platform=$BUILDPLATFORM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
-WORKDIR /recommendationservice
+WORKDIR /app/recommendationservice-v2
 
 COPY --from=builder /install /usr/local
-COPY . .
+COPY recommendationservice-v2/ .
+COPY recommendationservice/ranking.py /app/recommendationservice/ranking.py
 
 # Run as non-root user (UID 1000) to match Kubernetes securityContext
-RUN useradd -u 1000 -m appuser && chown -R 1000:1000 /recommendationservice
+RUN useradd -u 1000 -m appuser && chown -R 1000:1000 /app/recommendationservice-v2
 USER 1000
 
 ENV PORT="8080"

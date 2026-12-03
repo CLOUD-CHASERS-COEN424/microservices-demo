@@ -11,7 +11,11 @@ FastAPI also provides Swagger UI and a checked-in OpenAPI schema.
   product IDs. Responses contain recommended product IDs. The response does
   not identify the chosen version.
 - The opt-in storefront deployment routes gRPC to a process that runs both
-  versions. The v1 path samples distinct catalog IDs outside the cart. The v2
+  versions. Both the original v1 server and the canary use [the same ranking function](../recommendationservice/ranking.py).
+  Each distinct cart item votes for its curated complements. Remaining ties are
+  resolved by the number of cart items sharing a category, then by SKU. Empty or
+  unknown carts return eligible SKUs in stable order. V1 always excludes cart items.
+  The v2
   path uses NVIDIA's API and defaults to
   `nvidia/nemotron-3.5-lightning-30b-a3b`. The model chooses from profile and
   catalog tools, sees their results, and proposes SKUs. The agent filters
@@ -40,6 +44,11 @@ There is no separate audit collection. The session API adds a transient
 profile marked as fallback. A failed write is logged and the local copy
 remains available. Health reports successful client initialization.
 Verify persistence using an independent Firestore read.
+
+Build the canary image from the repository root with
+`docker build -f src/recommendationservice-v2/Dockerfile src`. The shared
+source context includes the original v1 ranking module. The
+`recommendation-v2` Skaffold profile uses this same build.
 
 ## Local development
 
