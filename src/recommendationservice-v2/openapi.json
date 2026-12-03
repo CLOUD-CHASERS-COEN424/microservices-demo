@@ -1,36 +1,36 @@
 {
-  "openapi": "3.0.3",
+  "openapi": "3.1.0",
   "info": {
-    "title": "RecEngine-AI: Autonomous Cross-Sell & Bundling SaaS API",
-    "description": "B2B AI Agent API (Option B - COEN 424). Provides context-aware product recommendations via NVIDIA Nemotron 3.5 Lightning (OpenRouter) tool-calling and Cloud Firestore NoSQL.",
+    "title": "RecEngine-AI: Online Boutique Recommendation Service (v1, v2 & Canary Facade)",
+    "description": "Option B - COEN 424 / COEN 6313. Exposes:\n- `/api/v1/recommendations`: Original Google Online Boutique v1 random microservice\n- `/api/v2/recommendations`: NVIDIA Nemotron AI Agent + Cloud Firestore (`cloudchasersdb`)\n- `/api/recommendations`: Strangler Pattern Canary Router (splits traffic 10% -> 25% -> 50% -> 100% and auto-rolls back to v1 on metric violation)",
     "version": "2.0.0"
   },
   "servers": [
     {
       "url": "https://recommendationservice-v2-425932174785.northamerica-northeast1.run.app",
-      "description": "Local RecommendationService v2 Server"
+      "description": "Cloud Run Production Server"
+    },
+    {
+      "url": "http://localhost:8081",
+      "description": "Local RecommendationService Server"
     }
   ],
   "paths": {
-    "/api/v1/recommendations": {
+    "/api/recommendations": {
       "post": {
-        "tags": ["AI Merchandising Agent"],
-        "summary": "Generate Recommendations",
-        "operationId": "generate_recommendations_api_v1_recommendations_post",
+        "tags": ["1. Strangler Canary Facade (Auto Traffic Routing)"],
+        "summary": "Generate Recommendations Canary",
+        "description": "Strangler Facade Endpoint: Routes each request to `v1` (Original Google random service)\nor `v2` (NVIDIA Nemotron AI Agent) based on the active canary traffic weight (10% -> 25% -> 50% -> 100%).\nAutomatically rolls traffic back to 100% `v1` if `v2` violates Availability, Latency, Correctness, or Cost thresholds.",
+        "operationId": "generate_recommendations_canary_api_recommendations_post",
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RecommendationRequest"
-              },
-              "example": {
-                "user_id": "user-concordia-99",
-                "product_ids": ["OLJCESPC7Z", "66VCHSJNUP"],
-                "max_results": 5
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -39,21 +39,227 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RecommendationResponse"
-                },
-                "example": {
-                  "user_id": "user-concordia-99",
-                  "recommended_product_ids": [
-                    "1YMWWN1N4O",
-                    "L9ECAV7KIM",
-                    "2ZYFJ3GM2N",
-                    "0PUK6V6EV0",
-                    "LS4PSXUNUM"
-                  ],
-                  "served_by_version": "v2-ai-agent",
-                  "reasoning_summary": "Queried Firestore profile for 'user-concordia-99' and inspected cart items via ProductCatalogService; selected complementary fashion and lifestyle bundle.",
-                  "tokens_used": 415,
-                  "estimated_cost_usd": 0.0,
-                  "latency_ms": 412.5
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/recommendations": {
+      "post": {
+        "tags": ["2. Direct Version Endpoints (v1 vs v2)"],
+        "summary": "Generate Recommendations V1 Original",
+        "description": "Original Google Online Boutique `v1` Microservice:\nSelects `max_results` uniform random products from the catalog (excluding cart SKUs) with 0 LLM tokens.",
+        "operationId": "generate_recommendations_v1_original_api_v1_recommendations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecommendationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/recommendations": {
+      "post": {
+        "tags": ["2. Direct Version Endpoints (v1 vs v2)"],
+        "summary": "Generate Recommendations V2 Ai Agent",
+        "description": "AI Agent `v2` (NVIDIA Nemotron + Cloud Firestore `cloudchasersdb`):\nUses tool-calling over Firestore user profiles and ProductCatalogService to recommend related items.",
+        "operationId": "generate_recommendations_v2_ai_agent_api_v2_recommendations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecommendationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/canary/status": {
+      "get": {
+        "tags": ["3. Canary Control & Metrics Dashboard"],
+        "summary": "Get Canary Status And Metrics",
+        "description": "Returns the current Canary traffic split (v1 % vs v2 %), the 4-column Canary Criteria Table,\nreal-time v1 vs v2 metrics (Availability, p95 Latency, Correctness %, Cost per Request),\nand promotion/rollback event history.",
+        "operationId": "get_canary_status_and_metrics_api_canary_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Get Canary Status And Metrics Api Canary Status Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "tags": ["3. Canary Control & Metrics Dashboard"],
+        "summary": "Prometheus Metrics",
+        "operationId": "prometheus_metrics_metrics_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/canary/promote": {
+      "post": {
+        "tags": ["3. Canary Control & Metrics Dashboard"],
+        "summary": "Promote Canary Step",
+        "description": "Evaluates the 4 Canary Criteria and advances `v2` traffic to the next step (`10% -> 25% -> 50% -> 100%`).\nIf any criterion is violated, blocks promotion and automatically rolls traffic back to `100% v1 (0% v2)`.",
+        "operationId": "promote_canary_step_api_canary_promote_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Promote Canary Step Api Canary Promote Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/canary/traffic": {
+      "post": {
+        "tags": ["3. Canary Control & Metrics Dashboard"],
+        "summary": "Set Canary Traffic Split",
+        "description": "Manually set the canary traffic weight for `v2` (0-100%) and optionally reset metrics.",
+        "operationId": "set_canary_traffic_split_api_canary_traffic_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrafficSplitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Set Canary Traffic Split Api Canary Traffic Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/canary/fault": {
+      "post": {
+        "tags": ["3. Canary Control & Metrics Dashboard"],
+        "summary": "Configure Canary Fault Or Thresholds",
+        "description": "Inject a fault into `v2` (`error_rate`, `extra_latency_ms`, `corrupt_output`) or tighten thresholds\nto demonstrate automatic rollback to `100% v1` during the live demo.",
+        "operationId": "configure_canary_fault_or_thresholds_api_canary_fault_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FaultAndThresholdsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Configure Canary Fault Or Thresholds Api Canary Fault Post"
                 }
               }
             }
@@ -73,7 +279,7 @@
     },
     "/api/v1/users/{user_id}": {
       "get": {
-        "tags": ["NoSQL Session Data Model"],
+        "tags": ["4. NoSQL Session & Health"],
         "summary": "Get User Session Profile",
         "description": "Inspect a shopper's session profile and AI agent context stored in Cloud Firestore NoSQL.",
         "operationId": "get_user_session_profile_api_v1_users__user_id__get",
@@ -84,7 +290,7 @@
             "required": true,
             "schema": {
               "type": "string",
-              "example": "user-concordia-99"
+              "title": "User Id"
             }
           }
         ],
@@ -94,21 +300,60 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object"
-                },
-                "example": {
-                  "user_id": "user-concordia-99",
-                  "category_affinity": "vintage photography & retro electronics",
-                  "past_purchased_skus": ["OLJCESPC7Z"],
-                  "price_sensitivity": "medium",
-                  "last_recommended_skus": [
-                    "1YMWWN1N4O",
-                    "L9ECAV7KIM",
-                    "2ZYFJ3GM2N",
-                    "0PUK6V6EV0",
-                    "LS4PSXUNUM"
-                  ],
-                  "nosql_source": "cloud-firestore"
+                  "type": "object",
+                  "title": "Response Get User Session Profile Api V1 Users  User Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/users/{user_id}": {
+      "get": {
+        "tags": ["4. NoSQL Session & Health"],
+        "summary": "Get User Session Profile",
+        "description": "Inspect a shopper's session profile and AI agent context stored in Cloud Firestore NoSQL.",
+        "operationId": "get_user_session_profile_api_v2_users__user_id__get",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Get User Session Profile Api V2 Users  User Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -118,7 +363,7 @@
     },
     "/api/v1/health": {
       "get": {
-        "tags": ["Health"],
+        "tags": ["4. NoSQL Session & Health"],
         "summary": "Health Check",
         "operationId": "health_check_api_v1_health_get",
         "responses": {
@@ -126,15 +371,24 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {
-                  "type": "object"
-                },
-                "example": {
-                  "status": "SERVING",
-                  "version": "v2-ai-agent",
-                  "nosql_connected": true,
-                  "nosql_backend": "cloud-firestore"
-                }
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/health": {
+      "get": {
+        "tags": ["4. NoSQL Session & Health"],
+        "summary": "Health Check",
+        "operationId": "health_check_api_v2_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           }
@@ -144,45 +398,219 @@
   },
   "components": {
     "schemas": {
-      "HTTPValidationError": {
+      "FaultAndThresholdsRequest": {
+        "properties": {
+          "error_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Rate",
+            "description": "Probability (0.0-1.0) of simulated v2 failure to trigger Availability rollback",
+            "example": 0.5
+          },
+          "extra_latency_ms": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 60000.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extra Latency Ms",
+            "description": "Artificial latency (ms) added to v2 to trigger p95 Latency rollback",
+            "example": 0.0
+          },
+          "corrupt_output": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrupt Output",
+            "description": "If true, forces v2 to return an invalid SKU ('INVALID-SKU-999') to trigger Correctness rollback",
+            "example": false
+          },
+          "max_error_rate_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Error Rate Pct",
+            "example": 5.0
+          },
+          "max_p95_latency_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max P95 Latency Ms",
+            "example": 30000.0
+          },
+          "min_correctness_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Correctness Pct",
+            "example": 95.0
+          },
+          "max_cost_per_req_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Cost Per Req Usd",
+            "example": 0.005
+          }
+        },
         "type": "object",
-        "title": "HTTPValidationError",
+        "title": "FaultAndThresholdsRequest"
+      },
+      "HTTPValidationError": {
         "properties": {
           "detail": {
-            "type": "array",
             "items": {
               "$ref": "#/components/schemas/ValidationError"
-            }
-          }
-        }
-      },
-      "RecommendationRequest": {
-        "type": "object",
-        "required": ["user_id", "product_ids"],
-        "title": "RecommendationRequest",
-        "properties": {
-          "user_id": {
-            "type": "string",
-            "description": "Unique shopper ID for Firestore session lookup",
-            "example": "user-concordia-99"
-          },
-          "product_ids": {
+            },
             "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "ProductSummary": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "categories": {
             "items": {
               "type": "string"
             },
+            "type": "array",
+            "title": "Categories"
+          },
+          "price_usd": {
+            "type": "number",
+            "title": "Price Usd"
+          }
+        },
+        "type": "object",
+        "required": ["id", "name", "categories", "price_usd"],
+        "title": "ProductSummary"
+      },
+      "RecommendationRequest": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "title": "User Id",
+            "description": "Unique shopper ID for Firestore session lookup",
+            "example": "user-kitchen-pro"
+          },
+          "product_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Product Ids",
             "description": "List of SKU IDs currently in the user's cart",
-            "example": ["OLJCESPC7Z", "66VCHSJNUP"]
+            "example": ["6E92ZMYYFZ"]
           },
           "max_results": {
             "type": "integer",
-            "minimum": 1,
-            "maximum": 10,
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Max Results",
             "default": 5
           }
-        }
+        },
+        "type": "object",
+        "required": ["user_id", "product_ids"],
+        "title": "RecommendationRequest"
       },
       "RecommendationResponse": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "recommended_product_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Recommended Product Ids"
+          },
+          "recommended_products": {
+            "items": {
+              "$ref": "#/components/schemas/ProductSummary"
+            },
+            "type": "array",
+            "title": "Recommended Products",
+            "description": "Full details of each recommended product from products_extended.json"
+          },
+          "served_by_version": {
+            "type": "string",
+            "title": "Served By Version",
+            "description": "Indicates whether 'v1-microservice' or 'v2-ai-agent' served this request",
+            "example": "v2-ai-agent"
+          },
+          "reasoning_summary": {
+            "type": "string",
+            "title": "Reasoning Summary",
+            "example": "Selected complementary coffee and kitchen items based on shopper profile and Mug in cart."
+          },
+          "tokens_used": {
+            "type": "integer",
+            "title": "Tokens Used",
+            "example": 420
+          },
+          "estimated_cost_usd": {
+            "type": "number",
+            "title": "Estimated Cost Usd",
+            "example": 6.6e-5
+          },
+          "latency_ms": {
+            "type": "number",
+            "title": "Latency Ms",
+            "example": 412.5
+          }
+        },
         "type": "object",
         "required": [
           "user_id",
@@ -193,65 +621,64 @@
           "estimated_cost_usd",
           "latency_ms"
         ],
-        "title": "RecommendationResponse",
+        "title": "RecommendationResponse"
+      },
+      "TrafficSplitRequest": {
         "properties": {
-          "user_id": {
-            "type": "string",
-            "example": "user-concordia-99"
-          },
-          "recommended_product_ids": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "example": [
-              "1YMWWN1N4O",
-              "L9ECAV7KIM",
-              "2ZYFJ3GM2N",
-              "0PUK6V6EV0",
-              "LS4PSXUNUM"
-            ]
-          },
-          "served_by_version": {
-            "type": "string",
-            "example": "v2-ai-agent"
-          },
-          "reasoning_summary": {
-            "type": "string",
-            "example": "Selected complementary fashion and lifestyle products via NVIDIA Nemotron 3.5 Lightning."
-          },
-          "tokens_used": {
+          "v2_weight_pct": {
             "type": "integer",
-            "example": 415
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "V2 Weight Pct",
+            "description": "Percentage of traffic routed to v2 AI Agent (e.g. 10, 25, 50, 100, or 0 for full v1 rollback)",
+            "default": 10,
+            "example": 25
           },
-          "estimated_cost_usd": {
-            "type": "number",
-            "example": 0.0
-          },
-          "latency_ms": {
-            "type": "number",
-            "example": 412.5
+          "reset_metrics": {
+            "type": "boolean",
+            "title": "Reset Metrics",
+            "description": "If true, resets rolling v1/v2 metrics and clears any injected faults",
+            "default": false
           }
-        }
+        },
+        "type": "object",
+        "title": "TrafficSplitRequest"
       },
       "ValidationError": {
-        "type": "object",
-        "required": ["loc", "msg", "type"],
-        "title": "ValidationError",
         "properties": {
           "loc": {
-            "type": "array",
             "items": {
-              "type": "string"
-            }
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
           },
           "msg": {
-            "type": "string"
+            "type": "string",
+            "title": "Message"
           },
           "type": {
-            "type": "string"
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
           }
-        }
+        },
+        "type": "object",
+        "required": ["loc", "msg", "type"],
+        "title": "ValidationError"
       }
     }
   }
