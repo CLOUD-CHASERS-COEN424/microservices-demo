@@ -1,0 +1,227 @@
+{
+    "captured_at_utc":  "2026-12-03T19:07:13.5296867Z",
+    "service":  "https://recommendationservice-v2-425932174785.northamerica-northeast1.run.app",
+    "health":  {
+                   "status":  "SERVING",
+                   "rollout_status":  "CANARY_ACTIVE",
+                   "traffic_split":  {
+                                         "v1_microservice_weight_pct":  50,
+                                         "v2_ai_agent_weight_pct":  50,
+                                         "planned_steps_pct":  [
+                                                                   10,
+                                                                   25,
+                                                                   50,
+                                                                   100
+                                                               ]
+                                     },
+                   "nosql_connected":  true,
+                   "nosql_backend":  "cloud-firestore",
+                   "catalog_size":  44
+               },
+    "status":  {
+                   "rollout_status":  "CANARY_ACTIVE",
+                   "traffic_split":  {
+                                         "v1_microservice_weight_pct":  50,
+                                         "v2_ai_agent_weight_pct":  50,
+                                         "planned_steps_pct":  [
+                                                                   10,
+                                                                   25,
+                                                                   50,
+                                                                   100
+                                                               ]
+                                     },
+                   "canary_decision":  "PROMOTE",
+                   "active_violations":  [
+
+                                         ],
+                   "criteria_table":  [
+                                          {
+                                              "metric":  "Availability (Error Rate)",
+                                              "how_measured":  "failed_requests / total_requests * 100 (HTTP 5xx, gRPC non-OK, timeout)",
+                                              "threshold":  "\u003c= 5.0%",
+                                              "v2_current":  "0.0%",
+                                              "v1_current":  "0.0%",
+                                              "action_when_violated":  "Route 100% traffic back to v1"
+                                          },
+                                          {
+                                              "metric":  "Latency (p95)",
+                                              "how_measured":  "95th percentile response time (ms)",
+                                              "threshold":  "\u003c= 60000.0 ms",
+                                              "v2_current":  "32324.02 ms",
+                                              "v1_current":  "1.05 ms",
+                                              "action_when_violated":  "Route 100% traffic back to v1"
+                                          },
+                                          {
+                                              "metric":  "Correctness \u0026 Data Consistency",
+                                              "how_measured":  "% of responses with valid catalog SKUs, no cart items, and no duplicates",
+                                              "threshold":  "\u003e= 95.0%",
+                                              "v2_current":  "100.0%",
+                                              "v1_current":  "100.0%",
+                                              "action_when_violated":  "Route 100% traffic back to v1"
+                                          },
+                                          {
+                                              "metric":  "Cost per Request (USD)",
+                                              "how_measured":  "Mean estimated NVIDIA token and compute/Firestore cost per request",
+                                              "threshold":  "\u003c= $0.005000",
+                                              "v2_current":  "$0.000435",
+                                              "v1_current":  "$0.000001",
+                                              "action_when_violated":  "Route 100% traffic back to v1"
+                                          }
+                                      ],
+                   "v1_step_metrics":  {
+                                           "total_requests":  9,
+                                           "failed_requests":  0,
+                                           "error_rate_pct":  0.0,
+                                           "availability_pct":  100.0,
+                                           "p95_latency_ms":  1.05,
+                                           "avg_latency_ms":  0.83,
+                                           "correct_requests":  9,
+                                           "correctness_pct":  100.0,
+                                           "total_tokens":  0,
+                                           "avg_cost_per_req_usd":  1.2E-06,
+                                           "cumulative_cost_usd":  0.0000108
+                                       },
+                   "v2_step_metrics":  {
+                                           "total_requests":  11,
+                                           "failed_requests":  0,
+                                           "error_rate_pct":  0.0,
+                                           "availability_pct":  100.0,
+                                           "p95_latency_ms":  32324.02,
+                                           "avg_latency_ms":  14254.53,
+                                           "correct_requests":  11,
+                                           "correctness_pct":  100.0,
+                                           "total_tokens":  89842,
+                                           "avg_cost_per_req_usd":  0.00043549,
+                                           "cumulative_cost_usd":  0.00479034
+                                       },
+                   "v1_metrics":  {
+                                      "total_requests":  40,
+                                      "failed_requests":  0,
+                                      "error_rate_pct":  0.0,
+                                      "availability_pct":  100.0,
+                                      "p95_latency_ms":  1.25,
+                                      "avg_latency_ms":  0.87,
+                                      "correct_requests":  40,
+                                      "correctness_pct":  100.0,
+                                      "total_tokens":  0,
+                                      "avg_cost_per_req_usd":  1.2E-06,
+                                      "cumulative_cost_usd":  0.000048
+                                  },
+                   "v2_metrics":  {
+                                      "total_requests":  20,
+                                      "failed_requests":  0,
+                                      "error_rate_pct":  0.0,
+                                      "availability_pct":  100.0,
+                                      "p95_latency_ms":  26800.11,
+                                      "avg_latency_ms":  14992.28,
+                                      "correct_requests":  20,
+                                      "correctness_pct":  100.0,
+                                      "total_tokens":  167249,
+                                      "avg_cost_per_req_usd":  0.00044348,
+                                      "cumulative_cost_usd":  0.00886961
+                                  },
+                   "cost_budget_summary":  {
+                                               "monthly_budget_usd":  50.0,
+                                               "total_spend_usd":  0.00891761,
+                                               "budget_used_pct":  0.01784,
+                                               "alert_thresholds_pct":  [
+                                                                            50,
+                                                                            80,
+                                                                            100
+                                                                        ]
+                                           },
+                   "fault_injection":  {
+                                           "error_rate":  0.0,
+                                           "extra_latency_ms":  0.0,
+                                           "corrupt_output":  false
+                                       },
+                   "recent_events":  [
+                                         {
+                                             "timestamp":  "2026-12-03T18:17:00.074763+00:00",
+                                             "event":  "AUTOMATIC_ROLLBACK",
+                                             "from_v2_weight_pct":  10,
+                                             "to_v2_weight_pct":  0,
+                                             "violations":  [
+                                                                "Latency violated: v2 p95=39718.45ms \u003e 30000.0ms"
+                                                            ]
+                                         },
+                                         {
+                                             "timestamp":  "2026-12-03T18:17:43.992796+00:00",
+                                             "event":  "PROMOTION_BLOCKED_ROLLBACK",
+                                             "from_v2_weight_pct":  0,
+                                             "to_v2_weight_pct":  0,
+                                             "violations":  [
+                                                                "Latency violated: v2 p95=39718.45ms \u003e 30000.0ms"
+                                                            ]
+                                         },
+                                         {
+                                             "timestamp":  "2026-12-03T18:18:03.517094+00:00",
+                                             "event":  "PROMOTION_BLOCKED_ROLLBACK",
+                                             "from_v2_weight_pct":  0,
+                                             "to_v2_weight_pct":  0,
+                                             "violations":  [
+                                                                "Latency violated: v2 p95=39718.45ms \u003e 30000.0ms"
+                                                            ]
+                                         },
+                                         {
+                                             "timestamp":  "2026-12-03T18:18:35.838460+00:00",
+                                             "event":  "PROMOTION_BLOCKED_ROLLBACK",
+                                             "from_v2_weight_pct":  0,
+                                             "to_v2_weight_pct":  0,
+                                             "violations":  [
+                                                                "Latency violated: v2 p95=39718.45ms \u003e 30000.0ms"
+                                                            ]
+                                         },
+                                         {
+                                             "timestamp":  "2026-12-03T18:23:01.330689+00:00",
+                                             "event":  "MANUAL_TRAFFIC_UPDATE",
+                                             "from_v2_weight_pct":  0,
+                                             "to_v2_weight_pct":  10,
+                                             "reset_metrics":  true
+                                         },
+                                         {
+                                             "timestamp":  "2026-12-03T18:24:05.592020+00:00",
+                                             "event":  "PROMOTED_STEP",
+                                             "from_v2_weight_pct":  10,
+                                             "to_v2_weight_pct":  25,
+                                             "violations":  [
+
+                                                            ]
+                                         },
+                                         {
+                                             "timestamp":  "2026-12-03T18:25:07.348113+00:00",
+                                             "event":  "AUTOMATIC_ROLLBACK",
+                                             "from_v2_weight_pct":  25,
+                                             "to_v2_weight_pct":  0,
+                                             "violations":  [
+                                                                "Correctness violated: v2 correctness=75.0% \u003c 95.0%"
+                                                            ]
+                                         },
+                                         {
+                                             "timestamp":  "2026-12-03T18:27:38.751942+00:00",
+                                             "event":  "MANUAL_TRAFFIC_UPDATE",
+                                             "from_v2_weight_pct":  0,
+                                             "to_v2_weight_pct":  10,
+                                             "reset_metrics":  true
+                                         },
+                                         {
+                                             "timestamp":  "2026-12-03T19:02:24.048590+00:00",
+                                             "event":  "PROMOTED_STEP",
+                                             "from_v2_weight_pct":  10,
+                                             "to_v2_weight_pct":  25,
+                                             "violations":  [
+
+                                                            ]
+                                         },
+                                         {
+                                             "timestamp":  "2026-12-03T19:04:31.186454+00:00",
+                                             "event":  "PROMOTED_STEP",
+                                             "from_v2_weight_pct":  25,
+                                             "to_v2_weight_pct":  50,
+                                             "violations":  [
+
+                                                            ]
+                                         }
+                                     ]
+               }
+}

@@ -38,3 +38,5 @@ and budget estimate. Configure actual cloud budget alerts in GCP Billing.
 For persistent shopper sessions, configure Firestore credentials for the v2
 workload and set the project, database, and collection in the v2 manifest.
 The service uses its in-memory session store when Firestore initialization fails.
+For the fixed-duration experiment, evidence capture, and monitoring setup,
+see the [D4 review](../docs/d4-final-review.md).

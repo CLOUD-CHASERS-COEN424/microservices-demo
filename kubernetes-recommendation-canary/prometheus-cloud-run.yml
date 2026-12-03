@@ -1,0 +1,11 @@
+global:
+  scrape_interval: 15s
+  scrape_timeout: 5s
+
+scrape_configs:
+  - job_name: recommendation-demo
+    scheme: https
+    metrics_path: /metrics
+    static_configs:
+      - targets:
+          - recommendationservice-v2-425932174785.northamerica-northeast1.run.app

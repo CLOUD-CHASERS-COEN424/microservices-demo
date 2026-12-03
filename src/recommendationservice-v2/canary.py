@@ -158,11 +158,12 @@ class CanaryTrafficManager:
         self._step_v2 = VersionStats()
 
     def _record_request(
-        self, totals: VersionStats, step: VersionStats, *, latency_ms: float,
+        self, totals: VersionStats, step: Optional[VersionStats], *, latency_ms: float,
         success: bool, is_correct: bool, tokens: int, cost_usd: float,
     ) -> None:
-        for stats in (totals, step):
-            stats.record(latency_ms, success, is_correct, tokens, cost_usd)
+        totals.record(latency_ms, success, is_correct, tokens, cost_usd)
+        if step is not None:
+            step.record(latency_ms, success, is_correct, tokens, cost_usd)
 
     def _reset_step_locked(self) -> None:
         self._step_v1 = VersionStats()
@@ -192,9 +193,10 @@ class CanaryTrafficManager:
         max_results: int = 5,
         product_catalog_stub=None,
         deadline_exceeded: Optional[Callable[[], bool]] = None,
+        record_step: bool = True,
     ) -> Dict[str, Any]:
         with self._lock:
-            step = self._step_v1
+            step = self._step_v1 if record_step else None
         start = time.time()
         try:
             res = run_v1_original_recommendations(
@@ -242,9 +244,10 @@ class CanaryTrafficManager:
         max_results: int = 5,
         product_catalog_stub=None,
         deadline_exceeded: Optional[Callable[[], bool]] = None,
+        record_step: bool = True,
     ) -> Dict[str, Any]:
         with self._lock:
-            step = self._step_v2
+            step = self._step_v2 if record_step else None
         start = time.time()
         try:
             if self.fault_extra_latency_ms > 0:

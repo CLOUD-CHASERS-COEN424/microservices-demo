@@ -1,7 +1,7 @@
 """
 RecommendationService v2 — Clean AI Agent (agentV2.py)
-Model: NVIDIA Nemotron 3.5 Lightning (free) (`nvidia/nemotron-3.5-lightning:free`)
-via OpenRouter API with tool calling, Cloud Firestore (`cloudchasersdb`), and `products_extended.json`.
+Model: NVIDIA Nemotron 3.5 Lightning (`nvidia/nemotron-3.5-lightning-30b-a3b`)
+via NVIDIA's API, with tool calling, Cloud Firestore, and a standalone catalog.
 """
 
 import copy
@@ -176,7 +176,7 @@ class FirestoreNoSQLStore:
 
         if user_id in IN_MEMORY_NOSQL_STORE:
             profile = copy.deepcopy(IN_MEMORY_NOSQL_STORE[user_id])
-            profile["nosql_source"] = self.backend_mode()
+            profile["nosql_source"] = "in-memory-nosql-fallback"
             return profile
 
         default_profile = {
@@ -185,7 +185,7 @@ class FirestoreNoSQLStore:
             "past_purchased_skus": [],
             "price_sensitivity": "medium",
             "updated_at": datetime.now(timezone.utc).isoformat(),
-            "nosql_source": self.backend_mode(),
+            "nosql_source": "in-memory-nosql-fallback",
         }
         IN_MEMORY_NOSQL_STORE[user_id] = copy.deepcopy(default_profile)
         return default_profile
@@ -225,7 +225,7 @@ class FirestoreNoSQLStore:
 
 
 class CatalogBackendClient:
-    """Loads products from products_extended.json (and merges any live gRPC catalog products)."""
+    """Uses the configured gRPC catalog, or the bundled catalog when standalone."""
 
     def __init__(self, product_catalog_stub=None):
         self._stub = product_catalog_stub
@@ -582,7 +582,7 @@ def _run_nemotron_agent(
                 total_input_tokens * float(INPUT_PRICE_PER_MILLION)
                 + total_output_tokens * float(OUTPUT_PRICE_PER_MILLION)
             ) / 1_000_000,
-            "engine": f"openrouter ({model_name})",
+            "engine": f"nvidia ({model_name})",
         }
 
     for turn in range(4):
@@ -599,7 +599,7 @@ def _run_nemotron_agent(
 
         choices = resp_data.get("choices") or []
         if not choices:
-            raise RuntimeError(f"OpenRouter returned no choices: {resp_data}")
+            raise RuntimeError("NVIDIA returned no choices.")
 
         msg = choices[0].get("message") or {}
         tool_calls = msg.get("tool_calls") or []
@@ -725,7 +725,7 @@ def _run_nemotron_agent(
 
     choices = resp_data.get("choices") or []
     if not choices:
-        raise RuntimeError(f"OpenRouter returned no choices: {resp_data}")
+        raise RuntimeError("NVIDIA returned no choices.")
 
     final_text = (choices[0].get("message") or {}).get("content") or ""
     parsed = _extract_json_object(final_text)

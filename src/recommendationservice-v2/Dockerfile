@@ -1,5 +1,5 @@
 # Copyright 2026 Concordia University COEN 424 / COEN 6313 Project
-# Dockerfile for RecommendationService v2 (AI Agent with Gemini Tool-Calling & Cloud Firestore)
+# Dockerfile for RecommendationService v2 with NVIDIA tool calling and Cloud Firestore
 
 ARG BUILDPLATFORM=linux/amd64
 FROM --platform=$BUILDPLATFORM python:3.12-slim AS builder

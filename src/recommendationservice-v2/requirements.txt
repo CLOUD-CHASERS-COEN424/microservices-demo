@@ -1,4 +1,4 @@
-# Dependencies for RecommendationService v2 (gRPC + Gemini AI Agent + Cloud Firestore + FastAPI + Prometheus)
+# Dependencies for RecommendationService v2 (gRPC, NVIDIA agent, Firestore, FastAPI, Prometheus)
 google-api-core>=2.20.0
 google-cloud-firestore>=2.19.0
 google-genai>=1.0.0

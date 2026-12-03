@@ -137,6 +137,8 @@ Find **Protocol Buffers Descriptions** at the [`./protos` directory](/protos).
 
 ## Documentation
 
+- [Cloud Chasers recommendation canary](src/recommendationservice-v2/README.md) covers the course implementation, local tests, and rollout criteria.
+
 - [Development](/docs/development-guide.md) to learn how to run and develop this app locally.
 
 ## Demos featuring Online Boutique
