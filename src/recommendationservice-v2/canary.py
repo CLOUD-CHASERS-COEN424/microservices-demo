@@ -22,10 +22,9 @@ import threading
 import time
 from collections import deque
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from agentV2 import (
-    DEFAULT_CATALOG_PRODUCTS,
     run_ai_agent_recommendations,
     run_v1_original_recommendations,
 )
@@ -37,9 +36,6 @@ V1_COMPUTE_COST_PER_REQ_USD = float(
 )
 V2_COMPUTE_NOSQL_COST_PER_REQ_USD = float(
     os.environ.get("V2_COMPUTE_NOSQL_COST_PER_REQ_USD", "0.0000030")
-)
-V2_TOKEN_COST_PER_TOKEN_USD = float(
-    os.environ.get("V2_TOKEN_COST_PER_TOKEN_USD", "0.00000015")
 )
 MONTHLY_BUDGET_USD = float(os.environ.get("MONTHLY_BUDGET_USD", "50.00"))
 
@@ -158,11 +154,25 @@ class CanaryTrafficManager:
 
         self.v1_stats = VersionStats()
         self.v2_stats = VersionStats()
+        self._step_v1 = VersionStats()
+        self._step_v2 = VersionStats()
+
+    def _record_request(
+        self, totals: VersionStats, step: VersionStats, *, latency_ms: float,
+        success: bool, is_correct: bool, tokens: int, cost_usd: float,
+    ) -> None:
+        for stats in (totals, step):
+            stats.record(latency_ms, success, is_correct, tokens, cost_usd)
+
+    def _reset_step_locked(self) -> None:
+        self._step_v1 = VersionStats()
+        self._step_v2 = VersionStats()
 
     def _check_consistency(
-        self, returned_ids: List[str], cart_ids: List[str], max_results: int
+        self, result: Dict[str, Any], cart_ids: List[str], max_results: int
     ) -> bool:
-        valid_catalog_ids = {p["id"] for p in DEFAULT_CATALOG_PRODUCTS}
+        returned_ids = result["product_ids"]
+        valid_catalog_ids = {p["id"] for p in result["recommended_products"]}
         cart_set = set(cart_ids or [])
         if not isinstance(returned_ids, list) or len(returned_ids) == 0:
             return False
@@ -181,7 +191,10 @@ class CanaryTrafficManager:
         product_ids: List[str],
         max_results: int = 5,
         product_catalog_stub=None,
+        deadline_exceeded: Optional[Callable[[], bool]] = None,
     ) -> Dict[str, Any]:
+        with self._lock:
+            step = self._step_v1
         start = time.time()
         try:
             res = run_v1_original_recommendations(
@@ -190,15 +203,18 @@ class CanaryTrafficManager:
                 max_results=max_results,
                 product_catalog_stub=product_catalog_stub,
             )
+            if deadline_exceeded and deadline_exceeded():
+                raise TimeoutError("gRPC deadline exceeded during v1 execution")
             latency_ms = round((time.time() - start) * 1000.0, 2)
             res["latency_ms"] = latency_ms
             res["cost_usd"] = V1_COMPUTE_COST_PER_REQ_USD
             res["served_by_version"] = "v1-microservice"
             is_correct = self._check_consistency(
-                res["product_ids"], product_ids, max_results
+                res, product_ids, max_results
             )
             with self._lock:
-                self.v1_stats.record(
+                self._record_request(
+                    self.v1_stats, step,
                     latency_ms=latency_ms,
                     success=True,
                     is_correct=is_correct,
@@ -209,7 +225,8 @@ class CanaryTrafficManager:
         except Exception:
             latency_ms = round((time.time() - start) * 1000.0, 2)
             with self._lock:
-                self.v1_stats.record(
+                self._record_request(
+                    self.v1_stats, step,
                     latency_ms=latency_ms,
                     success=False,
                     is_correct=False,
@@ -224,7 +241,10 @@ class CanaryTrafficManager:
         product_ids: List[str],
         max_results: int = 5,
         product_catalog_stub=None,
+        deadline_exceeded: Optional[Callable[[], bool]] = None,
     ) -> Dict[str, Any]:
+        with self._lock:
+            step = self._step_v2
         start = time.time()
         try:
             if self.fault_extra_latency_ms > 0:
@@ -251,39 +271,45 @@ class CanaryTrafficManager:
             latency_ms = round((time.time() - start) * 1000.0, 2)
             tokens = int(res.get("tokens", 0))
             cost_usd = round(
-                (tokens * V2_TOKEN_COST_PER_TOKEN_USD)
-                + V2_COMPUTE_NOSQL_COST_PER_REQ_USD,
+                res["cost_usd"] + V2_COMPUTE_NOSQL_COST_PER_REQ_USD,
                 8,
             )
             res["latency_ms"] = latency_ms
             res["cost_usd"] = cost_usd
             res["served_by_version"] = "v2-ai-agent"
+            timed_out = deadline_exceeded is not None and deadline_exceeded()
 
             is_correct = self._check_consistency(
-                res["product_ids"], product_ids, max_results
+                res, product_ids, max_results
             )
             with self._lock:
-                self.v2_stats.record(
+                self._record_request(
+                    self.v2_stats, step,
                     latency_ms=latency_ms,
-                    success=True,
-                    is_correct=is_correct,
+                    success=not timed_out,
+                    is_correct=is_correct and not timed_out,
                     tokens=tokens,
                     cost_usd=cost_usd,
                 )
-                self._evaluate_and_maybe_rollback_locked()
-            return res
+                if step is self._step_v2:
+                    self._evaluate_and_maybe_rollback_locked()
         except Exception:
             latency_ms = round((time.time() - start) * 1000.0, 2)
             with self._lock:
-                self.v2_stats.record(
+                self._record_request(
+                    self.v2_stats, step,
                     latency_ms=latency_ms,
                     success=False,
                     is_correct=False,
                     tokens=0,
                     cost_usd=V2_COMPUTE_NOSQL_COST_PER_REQ_USD,
                 )
-                self._evaluate_and_maybe_rollback_locked()
+                if step is self._step_v2:
+                    self._evaluate_and_maybe_rollback_locked()
             raise
+        if timed_out:
+            raise TimeoutError("gRPC deadline exceeded during v2 execution")
+        return res
 
     def route_canary_request(
         self,
@@ -291,6 +317,7 @@ class CanaryTrafficManager:
         product_ids: List[str],
         max_results: int = 5,
         product_catalog_stub=None,
+        deadline_exceeded: Optional[Callable[[], bool]] = None,
     ) -> Dict[str, Any]:
         with self._lock:
             weight = self.v2_weight_pct
@@ -303,13 +330,17 @@ class CanaryTrafficManager:
                     product_ids=product_ids,
                     max_results=max_results,
                     product_catalog_stub=product_catalog_stub,
+                    deadline_exceeded=deadline_exceeded,
                 )
             except Exception as v2_err:
+                if deadline_exceeded and deadline_exceeded():
+                    raise
                 v1_res = self.execute_v1(
                     user_id=user_id,
                     product_ids=product_ids,
                     max_results=max_results,
                     product_catalog_stub=product_catalog_stub,
+                    deadline_exceeded=deadline_exceeded,
                 )
                 v1_res["served_by_version"] = (
                     "v1-microservice (auto-fallback after v2 error)"
@@ -324,17 +355,18 @@ class CanaryTrafficManager:
             product_ids=product_ids,
             max_results=max_results,
             product_catalog_stub=product_catalog_stub,
+            deadline_exceeded=deadline_exceeded,
         )
 
     def _evaluate_criteria_locked(self) -> List[str]:
         violations: List[str] = []
-        if self.v2_stats.total_requests == 0:
+        if self._step_v2.total_requests == 0:
             return violations
 
-        err_rate = self.v2_stats.error_rate_pct()
-        p95_lat = self.v2_stats.p95_latency_ms()
-        corr_pct = self.v2_stats.correctness_pct()
-        avg_cost = self.v2_stats.avg_cost_per_req_usd()
+        err_rate = self._step_v2.error_rate_pct()
+        p95_lat = self._step_v2.p95_latency_ms()
+        corr_pct = self._step_v2.correctness_pct()
+        avg_cost = self._step_v2.avg_cost_per_req_usd()
 
         if err_rate > self.thresholds["max_error_rate_pct"]:
             violations.append(
@@ -395,12 +427,19 @@ class CanaryTrafficManager:
                 return self.get_status_locked()
 
             prev = self.v2_weight_pct
+            if 0 < prev < 100 and not (
+                self._step_v1.total_requests and self._step_v2.total_requests
+            ):
+                return {**self.get_status_locked(), "promotion_blocked_reason": "Collect traffic for both versions at the current step before promoting."}
+            if prev == 100:
+                return self.get_status_locked()
             next_weight = 100
             for step in CANARY_STEPS:
                 if step > self.v2_weight_pct:
                     next_weight = step
                     break
             self.v2_weight_pct = next_weight
+            self._reset_step_locked()
             self.rollout_status = (
                 "FULL_PROMOTION_V2" if next_weight == 100 else "CANARY_ACTIVE"
             )
@@ -428,6 +467,8 @@ class CanaryTrafficManager:
                 self.fault_error_rate = 0.0
                 self.fault_extra_latency_ms = 0.0
                 self.fault_corrupt_output = False
+            if reset_metrics or self.v2_weight_pct != prev:
+                self._reset_step_locked()
             self.rollout_status = (
                 "ROLLED_BACK_TO_V1"
                 if self.v2_weight_pct == 0
@@ -503,35 +544,37 @@ class CanaryTrafficManager:
                     "metric": "Availability (Error Rate)",
                     "how_measured": "failed_requests / total_requests * 100 (HTTP 5xx, gRPC non-OK, timeout)",
                     "threshold": f"<= {self.thresholds['max_error_rate_pct']}%",
-                    "v2_current": f"{self.v2_stats.error_rate_pct()}%",
-                    "v1_current": f"{self.v1_stats.error_rate_pct()}%",
+                    "v2_current": f"{self._step_v2.error_rate_pct()}%",
+                    "v1_current": f"{self._step_v1.error_rate_pct()}%",
                     "action_when_violated": "Route 100% traffic back to v1",
                 },
                 {
                     "metric": "Latency (p95)",
                     "how_measured": "95th percentile response time (ms)",
                     "threshold": f"<= {self.thresholds['max_p95_latency_ms']} ms",
-                    "v2_current": f"{self.v2_stats.p95_latency_ms()} ms",
-                    "v1_current": f"{self.v1_stats.p95_latency_ms()} ms",
+                    "v2_current": f"{self._step_v2.p95_latency_ms()} ms",
+                    "v1_current": f"{self._step_v1.p95_latency_ms()} ms",
                     "action_when_violated": "Route 100% traffic back to v1",
                 },
                 {
                     "metric": "Correctness & Data Consistency",
                     "how_measured": "% of responses with valid catalog SKUs, no cart items, and no duplicates",
                     "threshold": f">= {self.thresholds['min_correctness_pct']}%",
-                    "v2_current": f"{self.v2_stats.correctness_pct()}%",
-                    "v1_current": f"{self.v1_stats.correctness_pct()}%",
+                    "v2_current": f"{self._step_v2.correctness_pct()}%",
+                    "v1_current": f"{self._step_v1.correctness_pct()}%",
                     "action_when_violated": "Route 100% traffic back to v1",
                 },
                 {
                     "metric": "Cost per Request (USD)",
-                    "how_measured": "(LLM token cost + compute/Firestore cost) / request vs v1 & $50 budget",
+                    "how_measured": "Mean estimated NVIDIA token and compute/Firestore cost per request",
                     "threshold": f"<= ${self.thresholds['max_cost_per_req_usd']:.6f}",
-                    "v2_current": f"${self.v2_stats.avg_cost_per_req_usd():.6f}",
-                    "v1_current": f"${self.v1_stats.avg_cost_per_req_usd():.6f}",
+                    "v2_current": f"${self._step_v2.avg_cost_per_req_usd():.6f}",
+                    "v1_current": f"${self._step_v1.avg_cost_per_req_usd():.6f}",
                     "action_when_violated": "Route 100% traffic back to v1",
                 },
             ],
+            "v1_step_metrics": self._step_v1.to_dict(),
+            "v2_step_metrics": self._step_v2.to_dict(),
             "v1_metrics": self.v1_stats.to_dict(),
             "v2_metrics": self.v2_stats.to_dict(),
             "cost_budget_summary": {
