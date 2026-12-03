@@ -178,6 +178,7 @@ def generate_recommendations_v1_original(req: RecommendationRequest):
             user_id=req.user_id,
             product_ids=req.product_ids,
             max_results=req.max_results,
+            record_step=False,
         )
         return _build_response(req.user_id, result)
     except Exception as exc:
@@ -199,6 +200,7 @@ def generate_recommendations_v2_ai_agent(req: RecommendationRequest):
             user_id=req.user_id,
             product_ids=req.product_ids,
             max_results=req.max_results,
+            record_step=False,
         )
         return _build_response(req.user_id, result)
     except Exception as exc:

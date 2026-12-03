@@ -7,18 +7,24 @@
   },
   "servers": [
     {
-      "url": "https://recommendationservice-v2-425932174785.northamerica-northeast1.run.app",
-      "description": "Cloud Run Production Server"
+      "url": "/",
+      "description": "Current Server (Cloud Run or Local)"
     },
     {
       "url": "http://localhost:8081",
       "description": "Local RecommendationService Server"
+    },
+    {
+      "url": "https://recommendationservice-v2-425932174785.northamerica-northeast1.run.app",
+      "description": "Standalone Cloud Run demo (deployed revision may differ)"
     }
   ],
   "paths": {
     "/api/recommendations": {
       "post": {
-        "tags": ["1. Strangler Canary Facade (Auto Traffic Routing)"],
+        "tags": [
+          "1. Strangler Canary Facade (Auto Traffic Routing)"
+        ],
         "summary": "Generate Recommendations Canary",
         "description": "Strangler Facade Endpoint: Routes each request to `v1` (Original Google random service)\nor `v2` (NVIDIA Nemotron AI Agent) based on the active canary traffic weight (10% -> 25% -> 50% -> 100%).\nAutomatically rolls traffic back to 100% `v1` if `v2` violates Availability, Latency, Correctness, or Cost thresholds.",
         "operationId": "generate_recommendations_canary_api_recommendations_post",
@@ -58,7 +64,9 @@
     },
     "/api/v1/recommendations": {
       "post": {
-        "tags": ["2. Direct Version Endpoints (v1 vs v2)"],
+        "tags": [
+          "2. Direct Version Endpoints (v1 vs v2)"
+        ],
         "summary": "Generate Recommendations V1 Original",
         "description": "Original Google Online Boutique `v1` Microservice:\nSelects `max_results` uniform random products from the catalog (excluding cart SKUs) with 0 LLM tokens.",
         "operationId": "generate_recommendations_v1_original_api_v1_recommendations_post",
@@ -98,7 +106,9 @@
     },
     "/api/v2/recommendations": {
       "post": {
-        "tags": ["2. Direct Version Endpoints (v1 vs v2)"],
+        "tags": [
+          "2. Direct Version Endpoints (v1 vs v2)"
+        ],
         "summary": "Generate Recommendations V2 Ai Agent",
         "description": "AI Agent `v2` (NVIDIA Nemotron + Cloud Firestore `cloudchasersdb`):\nUses tool-calling over Firestore user profiles and ProductCatalogService to recommend related items.",
         "operationId": "generate_recommendations_v2_ai_agent_api_v2_recommendations_post",
@@ -138,7 +148,9 @@
     },
     "/api/canary/status": {
       "get": {
-        "tags": ["3. Canary Control & Metrics Dashboard"],
+        "tags": [
+          "3. Canary Control & Metrics Dashboard"
+        ],
         "summary": "Get Canary Status And Metrics",
         "description": "Returns the current Canary traffic split (v1 % vs v2 %), the 4-column Canary Criteria Table,\nreal-time v1 vs v2 metrics (Availability, p95 Latency, Correctness %, Cost per Request),\nand promotion/rollback event history.",
         "operationId": "get_canary_status_and_metrics_api_canary_status_get",
@@ -148,6 +160,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "additionalProperties": true,
                   "type": "object",
                   "title": "Response Get Canary Status And Metrics Api Canary Status Get"
                 }
@@ -159,7 +172,9 @@
     },
     "/metrics": {
       "get": {
-        "tags": ["3. Canary Control & Metrics Dashboard"],
+        "tags": [
+          "3. Canary Control & Metrics Dashboard"
+        ],
         "summary": "Prometheus Metrics",
         "operationId": "prometheus_metrics_metrics_get",
         "responses": {
@@ -176,7 +191,9 @@
     },
     "/api/canary/promote": {
       "post": {
-        "tags": ["3. Canary Control & Metrics Dashboard"],
+        "tags": [
+          "3. Canary Control & Metrics Dashboard"
+        ],
         "summary": "Promote Canary Step",
         "description": "Evaluates the 4 Canary Criteria and advances `v2` traffic to the next step (`10% -> 25% -> 50% -> 100%`).\nIf any criterion is violated, blocks promotion and automatically rolls traffic back to `100% v1 (0% v2)`.",
         "operationId": "promote_canary_step_api_canary_promote_post",
@@ -186,6 +203,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "additionalProperties": true,
                   "type": "object",
                   "title": "Response Promote Canary Step Api Canary Promote Post"
                 }
@@ -197,7 +215,9 @@
     },
     "/api/canary/traffic": {
       "post": {
-        "tags": ["3. Canary Control & Metrics Dashboard"],
+        "tags": [
+          "3. Canary Control & Metrics Dashboard"
+        ],
         "summary": "Set Canary Traffic Split",
         "description": "Manually set the canary traffic weight for `v2` (0-100%) and optionally reset metrics.",
         "operationId": "set_canary_traffic_split_api_canary_traffic_post",
@@ -217,6 +237,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "additionalProperties": true,
                   "type": "object",
                   "title": "Response Set Canary Traffic Split Api Canary Traffic Post"
                 }
@@ -238,7 +259,9 @@
     },
     "/api/canary/fault": {
       "post": {
-        "tags": ["3. Canary Control & Metrics Dashboard"],
+        "tags": [
+          "3. Canary Control & Metrics Dashboard"
+        ],
         "summary": "Configure Canary Fault Or Thresholds",
         "description": "Inject a fault into `v2` (`error_rate`, `extra_latency_ms`, `corrupt_output`) or tighten thresholds\nto demonstrate automatic rollback to `100% v1` during the live demo.",
         "operationId": "configure_canary_fault_or_thresholds_api_canary_fault_post",
@@ -258,6 +281,7 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "additionalProperties": true,
                   "type": "object",
                   "title": "Response Configure Canary Fault Or Thresholds Api Canary Fault Post"
                 }
@@ -279,7 +303,9 @@
     },
     "/api/v1/users/{user_id}": {
       "get": {
-        "tags": ["4. NoSQL Session & Health"],
+        "tags": [
+          "4. NoSQL Session & Health"
+        ],
         "summary": "Get User Session Profile",
         "description": "Inspect a shopper's session profile and AI agent context stored in Cloud Firestore NoSQL.",
         "operationId": "get_user_session_profile_api_v1_users__user_id__get",
@@ -301,6 +327,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Get User Session Profile Api V1 Users  User Id  Get"
                 }
               }
@@ -321,7 +348,9 @@
     },
     "/api/v2/users/{user_id}": {
       "get": {
-        "tags": ["4. NoSQL Session & Health"],
+        "tags": [
+          "4. NoSQL Session & Health"
+        ],
         "summary": "Get User Session Profile",
         "description": "Inspect a shopper's session profile and AI agent context stored in Cloud Firestore NoSQL.",
         "operationId": "get_user_session_profile_api_v2_users__user_id__get",
@@ -343,6 +372,7 @@
               "application/json": {
                 "schema": {
                   "type": "object",
+                  "additionalProperties": true,
                   "title": "Response Get User Session Profile Api V2 Users  User Id  Get"
                 }
               }
@@ -363,7 +393,9 @@
     },
     "/api/v1/health": {
       "get": {
-        "tags": ["4. NoSQL Session & Health"],
+        "tags": [
+          "4. NoSQL Session & Health"
+        ],
         "summary": "Health Check",
         "operationId": "health_check_api_v1_health_get",
         "responses": {
@@ -380,7 +412,9 @@
     },
     "/api/v2/health": {
       "get": {
-        "tags": ["4. NoSQL Session & Health"],
+        "tags": [
+          "4. NoSQL Session & Health"
+        ],
         "summary": "Health Check",
         "operationId": "health_check_api_v2_health_get",
         "responses": {
@@ -531,7 +565,12 @@
           }
         },
         "type": "object",
-        "required": ["id", "name", "categories", "price_usd"],
+        "required": [
+          "id",
+          "name",
+          "categories",
+          "price_usd"
+        ],
         "title": "ProductSummary"
       },
       "RecommendationRequest": {
@@ -549,7 +588,9 @@
             "type": "array",
             "title": "Product Ids",
             "description": "List of SKU IDs currently in the user's cart",
-            "example": ["6E92ZMYYFZ"]
+            "example": [
+              "6E92ZMYYFZ"
+            ]
           },
           "max_results": {
             "type": "integer",
@@ -560,7 +601,10 @@
           }
         },
         "type": "object",
-        "required": ["user_id", "product_ids"],
+        "required": [
+          "user_id",
+          "product_ids"
+        ],
         "title": "RecommendationRequest"
       },
       "RecommendationResponse": {
@@ -603,7 +647,7 @@
           "estimated_cost_usd": {
             "type": "number",
             "title": "Estimated Cost Usd",
-            "example": 6.6e-5
+            "example": 6.6e-05
           },
           "latency_ms": {
             "type": "number",
@@ -677,7 +721,11 @@
           }
         },
         "type": "object",
-        "required": ["loc", "msg", "type"],
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
         "title": "ValidationError"
       }
     }
