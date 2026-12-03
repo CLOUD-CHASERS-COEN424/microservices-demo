@@ -41,7 +41,14 @@ while IFS= read -d $'\0' -r dir; do
         cd "${builddir}"
         log "Building (and pushing) image on Google Cloud Build: ${image}"
         log "Submitting Cloud Build job..."
-        build_id=$(gcloud builds submit --project=${PROJECT_ID} --tag=${image} --async --format="value(id)")
+        build_args=(--tag="${image}")
+        if [[ "$svcname" == "recommendationservice-v2" ]]; then
+            cd ..
+            build_args=(--config=recommendationservice-v2/cloudbuild.yaml
+                        --ignore-file=recommendationservice-v2/Dockerfile.dockerignore
+                        --substitutions="_IMAGE=${image}")
+        fi
+        build_id=$(gcloud builds submit --project="${PROJECT_ID}" "${build_args[@]}" --async --format="value(id)")
         log "Build submitted with ID: ${build_id}. Waiting for completion..."
         while true; do
             status=$(gcloud builds describe ${build_id} --project=${PROJECT_ID} --format="value(status)")

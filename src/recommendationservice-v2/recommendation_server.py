@@ -1,7 +1,7 @@
 #!/usr/bin/python
 """
 RecommendationService (v1, v2 & Canary Facade) - gRPC + REST Server.
-Uses canary.py + agentV2.py to route gRPC and HTTP traffic between original Google v1 and AI Agent v2.
+Uses canary.py + agentV2.py to route gRPC and HTTP traffic between rule-based v1 and AI Agent v2.
 """
 
 import os

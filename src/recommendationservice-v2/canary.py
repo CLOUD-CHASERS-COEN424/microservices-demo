@@ -2,7 +2,7 @@
 Strangler Pattern Canary Facade & Metrics Engine (canary.py)
 
 Routes traffic between:
-  - v1: Original Google Online Boutique random sampling microservice
+  - v1: Rule-based cross-sell microservice
   - v2: NVIDIA Nemotron AI Agent + Cloud Firestore (`cloudchasersdb`)
 
 Evaluates the 4 mandatory COEN 424 Canary Criteria in real time:

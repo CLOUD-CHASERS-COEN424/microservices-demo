@@ -15,7 +15,6 @@
 # limitations under the License.
 
 import os
-import random
 import time
 import traceback
 from concurrent import futures
@@ -37,6 +36,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
 
+from ranking import rank_products
 from logger import getJSONLogger
 logger = getJSONLogger('recommendationservice-server')
 
@@ -68,17 +68,9 @@ def initStackdriverProfiling():
 
 class RecommendationService(demo_pb2_grpc.RecommendationServiceServicer):
     def ListRecommendations(self, request, context):
-        max_responses = 5
-        # fetch list of products from product catalog stub
-        cat_response = product_catalog_stub.ListProducts(demo_pb2.Empty())
-        product_ids = [x.id for x in cat_response.products]
-        filtered_products = list(set(product_ids)-set(request.product_ids))
-        num_products = len(filtered_products)
-        num_return = min(max_responses, num_products)
-        # sample list of indicies to return
-        indices = random.sample(range(num_products), num_return)
-        # fetch product ids from indices
-        prod_list = [filtered_products[i] for i in indices]
+        catalog = product_catalog_stub.ListProducts(demo_pb2.Empty())
+        categories_by_id = {p.id: p.categories for p in catalog.products}
+        prod_list = rank_products(categories_by_id, request.product_ids)
         logger.info("[Recv ListRecommendations] product_ids={}".format(prod_list))
         # build and return response
         response = demo_pb2.ListRecommendationsResponse()
